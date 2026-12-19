@@ -1,0 +1,8 @@
+{
+  "name": "BduFlow",
+  "description": "Centralized university student request management, automatic department routing, SLA tracking, and AI-assisted service platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

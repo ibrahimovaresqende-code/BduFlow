@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --bdu-navy: #0B1F3A;
+    --bdu-navy-elev: #102A4C;
+    --bdu-cyan: #0891B2;
+    --bdu-cyan-dark: #0E7490;
+    --bdu-cyan-soft: #ECFEFF;
+    --bdu-bg: #F4F7FA;
+    --bdu-surface: #FFFFFF;
+    --bdu-card: #FFFFFF;
+    --bdu-blue: #0E7490;
+    --bdu-text: #0F172A;
+    --bdu-muted: #64748B;
+    --bdu-border: #E2E8F0;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #F4F7FA;
+    color: #0F172A;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  :focus-visible {
+    outline: 2px solid #0891B2;
+    outline-offset: 2px;
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

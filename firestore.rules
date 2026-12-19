@@ -1,0 +1,1326 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string && email.size() >= 5 && email.size() <= 200;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSignedInVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedInVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedInVerified() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'ibrahimovaresqende@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedInVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isActive == true
+      );
+    }
+
+    function isActiveEmployee() {
+      return isSignedInVerified() &&
+        exists(/databases/$(database)/documents/employees/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function employeeDepartmentId() {
+      return get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.departmentId;
+    }
+
+    function employeeAssignedCategories() {
+      return get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.get('assignedCategories', []);
+    }
+
+    function isValidAssignedCategories(cats) {
+      return cats is list &&
+        cats.size() <= 25 &&
+        (cats.size() == 0 || (cats[0] is string && cats[0].size() >= 1 && cats[0].size() <= 128));
+    }
+
+    function isValidAdditionalFields(fields) {
+      return fields is map && fields.size() <= 15;
+    }
+
+    function isTicketStudentOwner(ticketId) {
+      return isSignedInVerified() &&
+        exists(/databases/$(database)/documents/tickets/$(ticketId)) &&
+        get(/databases/$(database)/documents/tickets/$(ticketId)).data.studentUid == request.auth.uid;
+    }
+
+    function isTicketAssignedEmployee(ticketId) {
+      return isActiveEmployee() &&
+        exists(/databases/$(database)/documents/tickets/$(ticketId)) && (
+          get(/databases/$(database)/documents/tickets/$(ticketId)).data.assignedEmployeeUid == request.auth.uid ||
+          (
+            get(/databases/$(database)/documents/tickets/$(ticketId)).data.departmentId == employeeDepartmentId() &&
+            (
+              get(/databases/$(database)/documents/tickets/$(ticketId)).data.isConfidential == false ||
+              get(/databases/$(database)/documents/tickets/$(ticketId)).data.assignedEmployeeUid == ''
+            )
+          ) ||
+          (
+            get(/databases/$(database)/documents/tickets/$(ticketId)).data.categoryId in employeeAssignedCategories() &&
+            (
+              get(/databases/$(database)/documents/tickets/$(ticketId)).data.isConfidential == false ||
+              get(/databases/$(database)/documents/tickets/$(ticketId)).data.assignedEmployeeUid == ''
+            )
+          )
+        );
+    }
+
+    function isTicketStudentOwnerOrAfter(ticketId) {
+      return isSignedInVerified() && (
+        (
+          exists(/databases/$(database)/documents/tickets/$(ticketId)) &&
+          get(/databases/$(database)/documents/tickets/$(ticketId)).data.studentUid == request.auth.uid
+        ) || (
+          existsAfter(/databases/$(database)/documents/tickets/$(ticketId)) &&
+          getAfter(/databases/$(database)/documents/tickets/$(ticketId)).data.studentUid == request.auth.uid
+        )
+      );
+    }
+
+    function isAiSessionOwner(sessionId) {
+      return isSignedInVerified() &&
+        exists(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)) &&
+        get(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)).data.userUid == request.auth.uid;
+    }
+
+    function isAiSessionOwnerOrAfter(sessionId) {
+      return isSignedInVerified() && (
+        (
+          exists(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)) &&
+          get(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)).data.userUid == request.auth.uid
+        ) || (
+          existsAfter(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)) &&
+          getAfter(/databases/$(database)/documents/ai_chat_sessions/$(sessionId)).data.userUid == request.auth.uid
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidNotificationPrefs(prefs) {
+      return prefs is map &&
+        prefs.keys().hasOnly(['inAppMessages', 'statusUpdates', 'slaWarnings', 'emailAlerts']) &&
+        (!('inAppMessages' in prefs) || prefs.inAppMessages is bool) &&
+        (!('statusUpdates' in prefs) || prefs.statusUpdates is bool) &&
+        (!('slaWarnings' in prefs) || prefs.slaWarnings is bool) &&
+        (!('emailAlerts' in prefs) || prefs.emailAlerts is bool);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'isActive', 'preferredLang', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'role', 'isActive', 'studentId', 'faculty',
+          'specialization', 'studyYear', 'departmentId', 'assignedCategories', 'jobTitle', 'phone',
+          'preferredLang', 'notificationPrefs', 'themePref', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.role in ['student', 'employee', 'admin'] &&
+        data.isActive is bool &&
+        data.preferredLang in ['az', 'en', 'ru'] &&
+        (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 40)) &&
+        (!('faculty' in data) || (data.faculty is string && data.faculty.size() <= 120)) &&
+        (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 120)) &&
+        (!('studyYear' in data) || (data.studyYear is string && data.studyYear.size() <= 20)) &&
+        (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 128)) &&
+        (!('assignedCategories' in data) || isValidAssignedCategories(data.assignedCategories)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('notificationPrefs' in data) || isValidNotificationPrefs(data.notificationPrefs)) &&
+        (!('themePref' in data) || data.themePref in ['warm', 'crisp']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'departmentId', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'departmentId', 'departmentName', 'assignedCategories', 'jobTitle', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        isValidId(data.departmentId) &&
+        (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120)) &&
+        (!('assignedCategories' in data) || isValidAssignedCategories(data.assignedCategories)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120)) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeInvite(data) {
+      return data.keys().hasAll(['email', 'fullName', 'departmentId', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'fullName', 'departmentId', 'departmentName', 'assignedCategories', 'jobTitle', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        isValidId(data.departmentId) &&
+        (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120)) &&
+        (!('assignedCategories' in data) || isValidAssignedCategories(data.assignedCategories)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120)) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'isActive', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120)) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['id', 'code', 'nameAz', 'nameEn', 'nameRu', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'code', 'nameAz', 'nameEn', 'nameRu', 'descriptionAz', 'descriptionEn', 'descriptionRu',
+          'contactEmail', 'contactPhone', 'officeLocation', 'workingHours', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+        data.nameAz is string && data.nameAz.size() >= 2 && data.nameAz.size() <= 120 &&
+        data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 120 &&
+        data.nameRu is string && data.nameRu.size() >= 2 && data.nameRu.size() <= 120 &&
+        (!('descriptionAz' in data) || (data.descriptionAz is string && data.descriptionAz.size() <= 500)) &&
+        (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 500)) &&
+        (!('descriptionRu' in data) || (data.descriptionRu is string && data.descriptionRu.size() <= 500)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 200)) &&
+        (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40)) &&
+        (!('officeLocation' in data) || (data.officeLocation is string && data.officeLocation.size() <= 160)) &&
+        (!('workingHours' in data) || (data.workingHours is string && data.workingHours.size() <= 120)) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'nameAz', 'nameEn', 'nameRu', 'departmentId', 'defaultPriority', 'slaHours', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'nameAz', 'nameEn', 'nameRu', 'descriptionAz', 'descriptionEn', 'descriptionRu', 'departmentId', 'defaultAssigneeUid', 'defaultAssigneeName', 'keywords', 'defaultPriority', 'slaHours', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.nameAz is string && data.nameAz.size() >= 2 && data.nameAz.size() <= 120 &&
+        data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 120 &&
+        data.nameRu is string && data.nameRu.size() >= 2 && data.nameRu.size() <= 120 &&
+        (!('descriptionAz' in data) || (data.descriptionAz is string && data.descriptionAz.size() <= 500)) &&
+        (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 500)) &&
+        (!('descriptionRu' in data) || (data.descriptionRu is string && data.descriptionRu.size() <= 500)) &&
+        data.departmentId is string && data.departmentId.size() <= 128 &&
+        (!('defaultAssigneeUid' in data) || (data.defaultAssigneeUid is string && data.defaultAssigneeUid.size() <= 128)) &&
+        (!('defaultAssigneeName' in data) || (data.defaultAssigneeName is string && data.defaultAssigneeName.size() <= 120)) &&
+        (!('keywords' in data) || (
+          data.keywords is list &&
+          data.keywords.size() <= 25 &&
+          (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 40))
+        )) &&
+        data.defaultPriority in ['low', 'normal', 'high', 'urgent'] &&
+        data.slaHours is number && data.slaHours >= 1 && data.slaHours <= 720 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSlaPolicy(data) {
+      return data.keys().hasAll(['id', 'priority', 'categoryId', 'targetHours', 'warningThresholdPercent', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'priority', 'categoryId', 'targetHours', 'warningThresholdPercent', 'description', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.priority in ['low', 'normal', 'high', 'urgent'] &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128 &&
+        data.targetHours is number && data.targetHours >= 1 && data.targetHours <= 720 &&
+        data.warningThresholdPercent is number && data.warningThresholdPercent >= 10 && data.warningThresholdPercent <= 99 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'id', 'ticketNumber', 'studentUid', 'studentName', 'title', 'description',
+          'categoryId', 'departmentId', 'assignedEmployeeUid', 'urgency', 'priority',
+          'status', 'slaTargetHours', 'slaDeadlineAt', 'isConfidential', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketNumber', 'studentUid', 'studentName', 'studentEmail', 'studentNumber',
+          'studentFaculty', 'contactEmail', 'contactPhone', 'additionalFields', 'isConfidential', 'title', 'description',
+          'categoryId', 'categoryName', 'departmentId', 'departmentName', 'assignedEmployeeUid',
+          'assignedEmployeeName', 'urgency', 'priority', 'status', 'slaTargetHours',
+          'slaDeadlineAt', 'resolvedAt', 'ratingScore', 'ratingComment', 'ratedAt',
+          'aiSuggestedCategoryId', 'autoRouted', 'needsHumanReview', 'aiConfidence',
+          'detectedKeywords', 'routingReason', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 8 && data.ticketNumber.size() <= 32 &&
+        isValidId(data.studentUid) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
+        (!('studentEmail' in data) || (data.studentEmail is string && data.studentEmail.size() <= 200)) &&
+        (!('studentNumber' in data) || (data.studentNumber is string && data.studentNumber.size() <= 40)) &&
+        (!('studentFaculty' in data) || (data.studentFaculty is string && data.studentFaculty.size() <= 120)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 200)) &&
+        (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40)) &&
+        (!('additionalFields' in data) || isValidAdditionalFields(data.additionalFields)) &&
+        data.isConfidential is bool &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 180 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 4000 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128 &&
+        (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 120)) &&
+        data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 128 &&
+        (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120)) &&
+        data.assignedEmployeeUid is string && data.assignedEmployeeUid.size() <= 128 &&
+        (!('assignedEmployeeName' in data) || (data.assignedEmployeeName is string && data.assignedEmployeeName.size() <= 120)) &&
+        data.urgency in ['low', 'normal', 'high', 'urgent'] &&
+        data.priority in ['low', 'normal', 'high', 'urgent'] &&
+        data.status in ['submitted', 'received', 'in_progress', 'additional_info_required', 'forwarded', 'answered', 'resolved', 'rejected'] &&
+        data.slaTargetHours is number && data.slaTargetHours >= 1 && data.slaTargetHours <= 720 &&
+        data.slaDeadlineAt is timestamp &&
+        (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp) &&
+        (!('ratingScore' in data) || data.ratingScore == null || (data.ratingScore is number && data.ratingScore >= 1 && data.ratingScore <= 5)) &&
+        (!('ratingComment' in data) || data.ratingComment == null || (data.ratingComment is string && data.ratingComment.size() <= 1000)) &&
+        (!('ratedAt' in data) || data.ratedAt == null || data.ratedAt is timestamp) &&
+        (!('aiSuggestedCategoryId' in data) || (data.aiSuggestedCategoryId is string && data.aiSuggestedCategoryId.size() <= 128)) &&
+        (!('autoRouted' in data) || data.autoRouted is bool) &&
+        (!('needsHumanReview' in data) || data.needsHumanReview is bool) &&
+        (!('aiConfidence' in data) || data.aiConfidence == null || (data.aiConfidence is number && data.aiConfidence >= 0 && data.aiConfidence <= 100)) &&
+        (!('detectedKeywords' in data) || (
+          data.detectedKeywords is list &&
+          data.detectedKeywords.size() <= 10 &&
+          (data.detectedKeywords.size() == 0 || (data.detectedKeywords[0] is string && data.detectedKeywords[0].size() <= 40))
+        )) &&
+        (!('routingReason' in data) || (data.routingReason is string && data.routingReason.size() <= 300)) &&
+        (!('isDemo' in data) || data.isDemo is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketMessage(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'senderUid', 'senderName', 'senderRole', 'messageType', 'body', 'isInternal', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'ticketId', 'senderUid', 'senderName', 'senderRole', 'messageType', 'body', 'isInternal',
+          'attachmentFileId', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderRole in ['student', 'employee', 'admin'] &&
+        data.messageType in ['student_reply', 'employee_response', 'info_request', 'internal_note'] &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 3000 &&
+        data.isInternal is bool &&
+        (!('attachmentFileId' in data) || (data.attachmentFileId is string && data.attachmentFileId.size() <= 160)) &&
+        (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200)) &&
+        (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() <= 120)) &&
+        (!('attachmentSizeBytes' in data) || (data.attachmentSizeBytes is number && data.attachmentSizeBytes >= 0 && data.attachmentSizeBytes <= 10485760)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'id', 'ticketId', 'ticketNumber', 'ticketTitle', 'ticketStatus', 'studentUid',
+          'studentName', 'departmentId', 'lastMessageText', 'unreadForStudent', 'unreadForStaff',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketId', 'ticketNumber', 'ticketTitle', 'ticketStatus', 'studentUid',
+          'studentName', 'departmentId', 'departmentName', 'assignedEmployeeUid', 'assignedEmployeeName',
+          'lastMessageText', 'lastSenderUid', 'lastSenderName', 'lastSenderRole', 'lastMessageAt',
+          'unreadForStudent', 'unreadForStaff', 'studentLastReadAt', 'staffLastReadAt',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 8 && data.ticketNumber.size() <= 32 &&
+        data.ticketTitle is string && data.ticketTitle.size() >= 1 && data.ticketTitle.size() <= 180 &&
+        data.ticketStatus in ['submitted', 'received', 'in_progress', 'additional_info_required', 'forwarded', 'answered', 'resolved', 'rejected'] &&
+        isValidId(data.studentUid) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 128 &&
+        (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120)) &&
+        (!('assignedEmployeeUid' in data) || (data.assignedEmployeeUid is string && data.assignedEmployeeUid.size() <= 128)) &&
+        (!('assignedEmployeeName' in data) || (data.assignedEmployeeName is string && data.assignedEmployeeName.size() <= 120)) &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 500 &&
+        (!('lastSenderUid' in data) || (data.lastSenderUid is string && data.lastSenderUid.size() <= 128)) &&
+        (!('lastSenderName' in data) || (data.lastSenderName is string && data.lastSenderName.size() <= 120)) &&
+        (!('lastSenderRole' in data) || data.lastSenderRole in ['student', 'employee', 'admin']) &&
+        (!('lastMessageAt' in data) || data.lastMessageAt == null || data.lastMessageAt is timestamp) &&
+        data.unreadForStudent is number && data.unreadForStudent >= 0 &&
+        data.unreadForStaff is number && data.unreadForStaff >= 0 &&
+        (!('studentLastReadAt' in data) || data.studentLastReadAt == null || data.studentLastReadAt is timestamp) &&
+        (!('staffLastReadAt' in data) || data.staffLastReadAt == null || data.staffLastReadAt is timestamp) &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketAttachment(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'uploaderUid', 'uploaderName', 'uploaderRole', 'fileName', 'mimeType', 'sizeBytes', 'fileId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ticketId', 'uploaderUid', 'uploaderName', 'uploaderRole', 'fileName', 'mimeType', 'sizeBytes', 'fileId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        isValidId(data.uploaderUid) &&
+        data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 120 &&
+        data.uploaderRole in ['student', 'employee', 'admin'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120 &&
+        data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 10485760 &&
+        data.fileId is string && data.fileId.size() >= 1 && data.fileId.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTicketHistory(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'previousStatus', 'newStatus', 'changedByUid', 'changedByName', 'changedByRole', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ticketId', 'previousStatus', 'newStatus', 'changedByUid', 'changedByName', 'changedByRole', 'note', 'forwardedToDepartmentId', 'forwardedToDepartmentName', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        data.previousStatus is string && data.previousStatus.size() <= 40 &&
+        data.newStatus is string && data.newStatus.size() >= 1 && data.newStatus.size() <= 40 &&
+        isValidId(data.changedByUid) &&
+        data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 120 &&
+        data.changedByRole in ['student', 'employee', 'admin'] &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+        (!('forwardedToDepartmentId' in data) || (data.forwardedToDepartmentId is string && data.forwardedToDepartmentId.size() <= 128)) &&
+        (!('forwardedToDepartmentName' in data) || (data.forwardedToDepartmentName is string && data.forwardedToDepartmentName.size() <= 120)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'actorUid', 'type', 'titleAz', 'titleEn', 'titleRu', 'bodyAz', 'bodyEn', 'bodyRu', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'recipientUid', 'actorUid', 'ticketId', 'ticketNumber', 'type', 'titleAz', 'titleEn', 'titleRu', 'bodyAz', 'bodyEn', 'bodyRu', 'isRead', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.recipientUid) &&
+        isValidId(data.actorUid) &&
+        (!('ticketId' in data) || (data.ticketId is string && data.ticketId.size() <= 128)) &&
+        (!('ticketNumber' in data) || (data.ticketNumber is string && data.ticketNumber.size() <= 32)) &&
+        data.type in ['submitted', 'status_changed', 'forwarded', 'info_required', 'resolved', 'chat_message', 'sla_warning', 'sla_overdue', 'system'] &&
+        data.titleAz is string && data.titleAz.size() <= 200 &&
+        data.titleEn is string && data.titleEn.size() <= 200 &&
+        data.titleRu is string && data.titleRu.size() <= 200 &&
+        data.bodyAz is string && data.bodyAz.size() <= 500 &&
+        data.bodyEn is string && data.bodyEn.size() <= 500 &&
+        data.bodyRu is string && data.bodyRu.size() <= 500 &&
+        data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'ticketNumber', 'studentUid', 'departmentId', 'score', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ticketId', 'ticketNumber', 'studentUid', 'departmentId', 'departmentName', 'score', 'comment', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 8 && data.ticketNumber.size() <= 32 &&
+        isValidId(data.studentUid) &&
+        data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 128 &&
+        (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120)) &&
+        data.score is number && data.score >= 1 && data.score <= 5 &&
+        (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFaqArticle(data) {
+      return data.keys().hasAll(['id', 'title', 'question', 'answer', 'categoryId', 'language', 'isPublished', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'question', 'answer', 'content', 'category', 'categoryId',
+          'keywords', 'language', 'status', 'entryType', 'requiredDocuments',
+          'deadlineNote', 'departmentId', 'officialSource', 'isPublished',
+          'createdBy', 'verifiedBy', 'verifiedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 200 &&
+        data.question is string && data.question.size() >= 5 && data.question.size() <= 400 &&
+        data.answer is string && data.answer.size() >= 10 && data.answer.size() <= 4000 &&
+        (!('content' in data) || (data.content is string && data.content.size() <= 8000)) &&
+        (!('category' in data) || (data.category is string && data.category.size() >= 1 && data.category.size() <= 120)) &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128 &&
+        (!('keywords' in data) || (
+          data.keywords is list &&
+          data.keywords.size() <= 20 &&
+          (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() >= 1 && data.keywords[0].size() <= 60))
+        )) &&
+        data.language in ['az', 'en', 'ru'] &&
+        (!('status' in data) || (
+          data.status in ['draft', 'published', 'archived'] &&
+          ((data.status == 'published' && data.isPublished == true) ||
+           (data.status != 'published' && data.isPublished == false))
+        )) &&
+        (!('entryType' in data) || data.entryType in ['faq', 'procedure', 'document_guide', 'deadline']) &&
+        (!('requiredDocuments' in data) || (data.requiredDocuments is string && data.requiredDocuments.size() <= 1000)) &&
+        (!('deadlineNote' in data) || (data.deadlineNote is string && data.deadlineNote.size() <= 500)) &&
+        (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 128)) &&
+        (!('officialSource' in data) || (data.officialSource is string && data.officialSource.size() <= 200)) &&
+        data.isPublished is bool &&
+        (!('createdBy' in data) || isValidId(data.createdBy)) &&
+        (!('verifiedBy' in data) || data.verifiedBy == null || data.verifiedBy == '' || isValidId(data.verifiedBy)) &&
+        (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actorRole in ['student', 'employee', 'admin'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 800)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAiSuggestion(data) {
+      return data.keys().hasAll(['id', 'userUid', 'suggestionType', 'outputText', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userUid', 'ticketId', 'suggestionType', 'inputExcerpt', 'outputText', 'suggestedCategoryId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userUid) &&
+        (!('ticketId' in data) || (data.ticketId is string && data.ticketId.size() <= 128)) &&
+        data.suggestionType in ['category', 'draft', 'summary', 'faq'] &&
+        (!('inputExcerpt' in data) || (data.inputExcerpt is string && data.inputExcerpt.size() <= 500)) &&
+        data.outputText is string && data.outputText.size() >= 1 && data.outputText.size() <= 4000 &&
+        (!('suggestedCategoryId' in data) || (data.suggestedCategoryId is string && data.suggestedCategoryId.size() <= 128)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['id', 'titleAz', 'titleEn', 'titleRu', 'bodyAz', 'bodyEn', 'bodyRu', 'targetRole', 'severity', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'titleAz', 'titleEn', 'titleRu', 'bodyAz', 'bodyEn', 'bodyRu', 'targetRole', 'severity', 'isActive', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.titleAz is string && data.titleAz.size() <= 200 &&
+        data.titleEn is string && data.titleEn.size() <= 200 &&
+        data.titleRu is string && data.titleRu.size() <= 200 &&
+        data.bodyAz is string && data.bodyAz.size() <= 800 &&
+        data.bodyEn is string && data.bodyEn.size() <= 800 &&
+        data.bodyRu is string && data.bodyRu.size() <= 800 &&
+        data.targetRole in ['all', 'student', 'employee'] &&
+        data.severity in ['info', 'warning'] &&
+        data.isActive is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPublicStats(data) {
+      return data.keys().hasAll(['totalRequests', 'resolvedRequests', 'activeDepartments', 'updatedAt']) &&
+        data.keys().hasOnly(['totalRequests', 'resolvedRequests', 'activeDepartments', 'isDemoSeeded', 'updatedAt']) &&
+        data.totalRequests is number && data.totalRequests >= 0 &&
+        data.resolvedRequests is number && data.resolvedRequests >= 0 &&
+        data.activeDepartments is number && data.activeDepartments >= 0 &&
+        (!('isDemoSeeded' in data) || data.isDemoSeeded is bool) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidResponseTemplate(data) {
+      return data.keys().hasAll(['id', 'title', 'departmentId', 'language', 'body', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'departmentId', 'categoryId', 'language', 'body', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 128 &&
+        (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+        data.language in ['az', 'en', 'ru'] &&
+        data.body is string && data.body.size() >= 5 && data.body.size() <= 3000 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['id', 'autoRouteConfidenceThreshold', 'defaultSlaHours', 'enableDuplicateDetection', 'enableAiDrafts', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'autoRouteConfidenceThreshold', 'defaultSlaHours', 'enableDuplicateDetection', 'enableAiDrafts', 'updatedAt']) &&
+        data.id == 'settings' &&
+        data.autoRouteConfidenceThreshold is number && data.autoRouteConfidenceThreshold >= 30 && data.autoRouteConfidenceThreshold <= 95 &&
+        data.defaultSlaHours is number && data.defaultSlaHours >= 1 && data.defaultSlaHours <= 720 &&
+        data.enableDuplicateDetection is bool &&
+        data.enableAiDrafts is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiChatSession(data) {
+      return data.keys().hasAll(['id', 'userUid', 'title', 'language', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userUid', 'title', 'language', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userUid) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.language in ['az', 'en', 'ru'] &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240 &&
+        data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiChatDraft(draft) {
+      return draft is map &&
+        draft.keys().hasAll(['title', 'description', 'categoryId', 'priority']) &&
+        draft.keys().hasOnly(['title', 'description', 'categoryId', 'departmentId', 'departmentName', 'priority', 'missingInfoQuestions']) &&
+        draft.title is string && draft.title.size() >= 1 && draft.title.size() <= 180 &&
+        draft.description is string && draft.description.size() >= 1 && draft.description.size() <= 4000 &&
+        draft.categoryId is string && draft.categoryId.size() <= 128 &&
+        (!('departmentId' in draft) || (draft.departmentId is string && draft.departmentId.size() <= 128)) &&
+        (!('departmentName' in draft) || (draft.departmentName is string && draft.departmentName.size() <= 120)) &&
+        draft.priority in ['low', 'normal', 'high', 'urgent'] &&
+        (!('missingInfoQuestions' in draft) || (
+          draft.missingInfoQuestions is list &&
+          draft.missingInfoQuestions.size() <= 5 &&
+          (draft.missingInfoQuestions.size() == 0 || (draft.missingInfoQuestions[0] is string && draft.missingInfoQuestions[0].size() <= 240))
+        ));
+    }
+
+    function isValidAiChatMessage(data) {
+      return data.keys().hasAll(['id', 'sessionId', 'userUid', 'role', 'text', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'sessionId', 'userUid', 'role', 'text', 'intent', 'detectedTopic',
+          'responseLanguage', 'sourceLabel', 'matchedFaqIds', 'isVerifiedKbMatch',
+          'suggestedCategoryId', 'suggestedDepartmentName', 'requestDraft',
+          'submittedTicketId', 'submittedTicketNumber', 'feedback', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.sessionId) &&
+        isValidId(data.userUid) &&
+        data.role in ['user', 'assistant'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 8000 &&
+        (!('intent' in data) || data.intent in ['faq_answer', 'track_request', 'prepare_request', 'department_info', 'unverified_fallback']) &&
+        (!('detectedTopic' in data) || data.detectedTopic in [
+          'scholarship_payment', 'exam_grading', 'student_card', 'certificates_documents',
+          'academic_affairs', 'departments', 'request_tracking', 'technical_support', 'general_info'
+        ]) &&
+        (!('responseLanguage' in data) || data.responseLanguage in ['az', 'en', 'ru']) &&
+        (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 300)) &&
+        (!('matchedFaqIds' in data) || (
+          data.matchedFaqIds is list &&
+          data.matchedFaqIds.size() <= 5 &&
+          (data.matchedFaqIds.size() == 0 || (data.matchedFaqIds[0] is string && data.matchedFaqIds[0].size() <= 128))
+        )) &&
+        (!('isVerifiedKbMatch' in data) || data.isVerifiedKbMatch is bool) &&
+        (!('suggestedCategoryId' in data) || (data.suggestedCategoryId is string && data.suggestedCategoryId.size() <= 128)) &&
+        (!('suggestedDepartmentName' in data) || (data.suggestedDepartmentName is string && data.suggestedDepartmentName.size() <= 120)) &&
+        (!('requestDraft' in data) || data.requestDraft == null || isValidAiChatDraft(data.requestDraft)) &&
+        (!('submittedTicketId' in data) || (data.submittedTicketId is string && data.submittedTicketId.size() <= 128)) &&
+        (!('submittedTicketNumber' in data) || (data.submittedTicketNumber is string && data.submittedTicketNumber.size() <= 32)) &&
+        (!('feedback' in data) || data.feedback == null || data.feedback in ['helpful', 'unhelpful']) &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isSignedInVerified() &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().isActive == true &&
+            request.auth.token.email is string &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            (
+              (
+                incoming().role == 'student' &&
+                (!('departmentId' in incoming()) || incoming().departmentId == '')
+              ) ||
+              (
+                incoming().role == 'employee' &&
+                exists(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())) &&
+                get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.isActive == true &&
+                incoming().departmentId == get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.departmentId
+              )
+            )
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isSignedInVerified() &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().isActive == existing().isActive &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'studentId', 'faculty', 'specialization',
+              'studyYear', 'jobTitle', 'phone', 'preferredLang',
+              'notificationPrefs', 'themePref', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().role == 'student' &&
+            incoming().role == 'employee' &&
+            incoming().isActive == existing().isActive &&
+            exists(/databases/$(database)/documents/employees/$(userId)) &&
+            get(/databases/$(database)/documents/employees/$(userId)).data.isActive == true &&
+            incoming().departmentId == get(/databases/$(database)/documents/employees/$(userId)).data.departmentId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'departmentId', 'assignedCategories', 'jobTitle', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /employees/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isActiveEmployee() || isAdmin());
+      allow list: if isActiveEmployee() || isAdmin();
+      allow create: if isValidId(userId) &&
+        isSignedInVerified() &&
+        isValidEmployeeRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            request.auth.token.email is string &&
+            exists(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())) &&
+            get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.isActive == true &&
+            incoming().departmentId == get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.departmentId
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isAdmin() &&
+        isValidEmployeeRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /employee_invites/{emailKey} {
+      allow get: if isValidEmailKey(emailKey) && (
+        isAdmin() ||
+        (isSignedInVerified() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isAdmin();
+      allow create: if isValidEmailKey(emailKey) &&
+        isAdmin() &&
+        isValidEmployeeInvite(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidEmailKey(emailKey) &&
+        isAdmin() &&
+        isValidEmployeeInvite(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidEmailKey(emailKey) && isAdmin();
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    match /departments/{departmentId} {
+      allow get: if isValidId(departmentId);
+      allow list: if true;
+      allow create: if isValidId(departmentId) &&
+        isAdmin() &&
+        isValidDepartment(incoming()) &&
+        incoming().id == departmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(departmentId) &&
+        isAdmin() &&
+        isValidDepartment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(departmentId) && isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidCategory(incoming()) &&
+        incoming().id == categoryId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidCategory(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /sla_policies/{policyId} {
+      allow get: if isValidId(policyId) && isSignedInVerified();
+      allow list: if isSignedInVerified();
+      allow create: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidSlaPolicy(incoming()) &&
+        incoming().id == policyId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidSlaPolicy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(policyId) && isAdmin();
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        isAdmin() ||
+        (isSignedInVerified() && existing().studentUid == request.auth.uid) ||
+        (isActiveEmployee() && (
+          existing().assignedEmployeeUid == request.auth.uid ||
+          (
+            existing().departmentId == employeeDepartmentId() &&
+            (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+          ) ||
+          (
+            existing().categoryId in employeeAssignedCategories() &&
+            (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+          )
+        ))
+      );
+
+      allow list: if isAdmin() ||
+        (isSignedInVerified() && existing().studentUid == request.auth.uid) ||
+        (isActiveEmployee() && (
+          existing().assignedEmployeeUid == request.auth.uid ||
+          (
+            existing().departmentId == employeeDepartmentId() &&
+            (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+          ) ||
+          (
+            existing().categoryId in employeeAssignedCategories() &&
+            (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+          )
+        ));
+
+      allow create: if isValidId(ticketId) &&
+        isSignedInVerified() &&
+        isValidTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) &&
+        (get(/databases/$(database)/documents/categories/$(incoming().categoryId)).data.isActive == true || isAdmin()) &&
+        (
+          incoming().departmentId == 'ADMIN_REVIEW_QUEUE' ||
+          exists(/databases/$(database)/documents/departments/$(incoming().departmentId))
+        ) && (
+          (
+            incoming().studentUid == request.auth.uid &&
+            (!('studentEmail' in incoming()) || (request.auth.token.email is string && incoming().studentEmail.lower() == request.auth.token.email.lower())) &&
+            incoming().status == 'submitted' &&
+            (
+              (
+                incoming().assignedEmployeeUid == '' &&
+                (!('assignedEmployeeName' in incoming()) || incoming().assignedEmployeeName == '')
+              ) ||
+              (
+                'defaultAssigneeUid' in get(/databases/$(database)/documents/categories/$(incoming().categoryId)).data &&
+                get(/databases/$(database)/documents/categories/$(incoming().categoryId)).data.defaultAssigneeUid != '' &&
+                incoming().assignedEmployeeUid == get(/databases/$(database)/documents/categories/$(incoming().categoryId)).data.defaultAssigneeUid
+              )
+            ) &&
+            (!('resolvedAt' in incoming()) || incoming().resolvedAt == null) &&
+            (!('ratingScore' in incoming()) || incoming().ratingScore == null) &&
+            (!('ratingComment' in incoming()) || incoming().ratingComment == null) &&
+            (!('ratedAt' in incoming()) || incoming().ratedAt == null) &&
+            (!('isDemo' in incoming()) || incoming().isDemo == false)
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isValidId(ticketId) &&
+        isSignedInVerified() &&
+        isValidTicket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ticketNumber == existing().ticketNumber &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'departmentId', 'departmentName', 'assignedEmployeeUid', 'assignedEmployeeName',
+              'priority', 'status', 'needsHumanReview', 'slaTargetHours', 'slaDeadlineAt', 'resolvedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            isActiveEmployee() &&
+            !(existing().status in ['resolved', 'rejected']) &&
+            (
+              existing().assignedEmployeeUid == request.auth.uid ||
+              (
+                existing().departmentId == employeeDepartmentId() &&
+                (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+              ) ||
+              (
+                existing().categoryId in employeeAssignedCategories() &&
+                (existing().isConfidential == false || existing().assignedEmployeeUid == '')
+              )
+            ) &&
+            (
+              incoming().departmentId == existing().departmentId ||
+              incoming().departmentId == 'ADMIN_REVIEW_QUEUE' ||
+              exists(/databases/$(database)/documents/departments/$(incoming().departmentId))
+            ) &&
+            (
+              incoming().status == 'resolved'
+                ? incoming().resolvedAt == request.time
+                : (!('resolvedAt' in incoming()) || incoming().resolvedAt == existing().resolvedAt)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'departmentId', 'departmentName', 'assignedEmployeeUid', 'assignedEmployeeName',
+              'priority', 'status', 'needsHumanReview', 'resolvedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().studentUid == request.auth.uid &&
+            existing().status == 'additional_info_required' &&
+            incoming().status == 'in_progress' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().studentUid == request.auth.uid &&
+            existing().status == 'resolved' &&
+            (!('ratingScore' in existing()) || existing().ratingScore == null) &&
+            incoming().ratingScore is number &&
+            incoming().ratingScore >= 1 && incoming().ratingScore <= 5 &&
+            incoming().ratedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ratingScore', 'ratingComment', 'ratedAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(ticketId) && isValidId(messageId) && (
+          isAdmin() ||
+          isTicketAssignedEmployee(ticketId) ||
+          (isTicketStudentOwner(ticketId) && existing().isInternal == false)
+        );
+        allow list: if isValidId(ticketId) && (
+          isAdmin() ||
+          isTicketAssignedEmployee(ticketId) ||
+          (isTicketStudentOwner(ticketId) && existing().isInternal == false)
+        );
+        allow create: if isValidId(ticketId) && isValidId(messageId) &&
+          isSignedInVerified() &&
+          isValidTicketMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().ticketId == ticketId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (incoming().messageType == 'internal_note' ? incoming().isInternal == true : incoming().isInternal == false) && (
+            isAdmin() ||
+            (isTicketAssignedEmployee(ticketId) && incoming().senderRole == 'employee') ||
+            (
+              isTicketStudentOwner(ticketId) &&
+              incoming().senderRole == 'student' &&
+              incoming().messageType == 'student_reply' &&
+              incoming().isInternal == false
+            )
+          );
+        allow update, delete: if false;
+      }
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(ticketId) && isValidId(attachmentId) && (
+          isAdmin() || isTicketStudentOwner(ticketId) || isTicketAssignedEmployee(ticketId)
+        );
+        allow list: if isValidId(ticketId) && (
+          isAdmin() || isTicketStudentOwner(ticketId) || isTicketAssignedEmployee(ticketId)
+        );
+        allow create: if isValidId(ticketId) && isValidId(attachmentId) &&
+          isSignedInVerified() &&
+          isValidTicketAttachment(incoming()) &&
+          incoming().id == attachmentId &&
+          incoming().ticketId == ticketId &&
+          incoming().uploaderUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            isAdmin() ||
+            (isTicketStudentOwnerOrAfter(ticketId) && incoming().uploaderRole == 'student') ||
+            (isTicketAssignedEmployee(ticketId) && incoming().uploaderRole == 'employee')
+          );
+        allow update, delete: if false;
+      }
+
+      match /history/{historyId} {
+        allow get: if isValidId(ticketId) && isValidId(historyId) && (
+          isAdmin() || isTicketStudentOwner(ticketId) || isTicketAssignedEmployee(ticketId)
+        );
+        allow list: if isValidId(ticketId) && (
+          isAdmin() || isTicketStudentOwner(ticketId) || isTicketAssignedEmployee(ticketId)
+        );
+        allow create: if isValidId(ticketId) && isValidId(historyId) &&
+          isSignedInVerified() &&
+          isValidTicketHistory(incoming()) &&
+          incoming().id == historyId &&
+          incoming().ticketId == ticketId &&
+          incoming().changedByUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            isAdmin() ||
+            (isTicketAssignedEmployee(ticketId) && incoming().changedByRole == 'employee') ||
+            (isTicketStudentOwnerOrAfter(ticketId) && incoming().changedByRole == 'student')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && (
+        isAdmin() ||
+        (isSignedInVerified() && existing().studentUid == request.auth.uid) ||
+        isTicketAssignedEmployee(conversationId)
+      );
+      allow list: if isAdmin() ||
+        (isSignedInVerified() && existing().studentUid == request.auth.uid) ||
+        (isActiveEmployee() && (
+          existing().departmentId == employeeDepartmentId() ||
+          existing().assignedEmployeeUid == request.auth.uid
+        ));
+      allow create: if isValidId(conversationId) &&
+        isSignedInVerified() &&
+        isValidConversation(incoming()) &&
+        incoming().id == conversationId &&
+        incoming().ticketId == conversationId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (incoming().studentUid == request.auth.uid && isTicketStudentOwnerOrAfter(conversationId)) ||
+          isTicketAssignedEmployee(conversationId)
+        );
+      allow update: if isValidId(conversationId) &&
+        isSignedInVerified() &&
+        isValidConversation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ticketId == existing().ticketId &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().studentUid == request.auth.uid &&
+            incoming().unreadForStudent == 0 &&
+            incoming().unreadForStaff >= existing().unreadForStaff &&
+            incoming().unreadForStaff <= existing().unreadForStaff + 1 &&
+            (!('lastSenderUid' in incoming()) || incoming().lastSenderUid == existing().lastSenderUid || incoming().lastSenderUid == request.auth.uid) &&
+            (!('lastSenderRole' in incoming()) || incoming().lastSenderRole == existing().lastSenderRole || incoming().lastSenderRole == 'student') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastSenderUid', 'lastSenderName', 'lastSenderRole',
+              'lastMessageAt', 'unreadForStudent', 'unreadForStaff', 'studentLastReadAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            isTicketAssignedEmployee(conversationId) &&
+            incoming().unreadForStaff == 0 &&
+            incoming().unreadForStudent >= existing().unreadForStudent &&
+            incoming().unreadForStudent <= existing().unreadForStudent + 1 &&
+            (!('lastSenderUid' in incoming()) || incoming().lastSenderUid == existing().lastSenderUid || incoming().lastSenderUid == request.auth.uid) &&
+            (!('lastSenderRole' in incoming()) || incoming().lastSenderRole == existing().lastSenderRole || incoming().lastSenderRole == 'employee') &&
+            incoming().isActive == !(incoming().ticketStatus in ['resolved', 'rejected']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ticketStatus', 'departmentId', 'departmentName', 'assignedEmployeeUid', 'assignedEmployeeName',
+              'lastMessageText', 'lastSenderUid', 'lastSenderName', 'lastSenderRole',
+              'lastMessageAt', 'unreadForStudent', 'unreadForStaff', 'staffLastReadAt', 'isActive', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(conversationId) && isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedInVerified() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedInVerified() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(notificationId) &&
+        isSignedInVerified() &&
+        isValidNotification(incoming()) &&
+        incoming().id == notificationId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().isRead == false &&
+        incoming().createdAt == request.time && (
+          incoming().recipientUid == request.auth.uid ||
+          isAdmin() ||
+          (
+            'ticketId' in incoming() &&
+            isValidId(incoming().ticketId) && (
+              (
+                isTicketAssignedEmployee(incoming().ticketId) && (
+                  get(/databases/$(database)/documents/tickets/$(incoming().ticketId)).data.studentUid == incoming().recipientUid ||
+                  exists(/databases/$(database)/documents/employees/$(incoming().recipientUid))
+                )
+              ) ||
+              (
+                isTicketStudentOwnerOrAfter(incoming().ticketId) &&
+                existsAfter(/databases/$(database)/documents/tickets/$(incoming().ticketId)) &&
+                getAfter(/databases/$(database)/documents/tickets/$(incoming().ticketId)).data.assignedEmployeeUid == incoming().recipientUid
+              )
+            )
+          )
+        );
+      allow update: if isValidId(notificationId) &&
+        isSignedInVerified() &&
+        isValidNotification(incoming()) &&
+        (existing().recipientUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && isSignedInVerified() && (
+        isAdmin() ||
+        existing().studentUid == request.auth.uid ||
+        (isActiveEmployee() && existing().departmentId == employeeDepartmentId())
+      );
+      allow list: if isAdmin() ||
+        (isSignedInVerified() && existing().studentUid == request.auth.uid) ||
+        (isActiveEmployee() && existing().departmentId == employeeDepartmentId());
+      allow create: if isValidId(ratingId) &&
+        isSignedInVerified() &&
+        isValidRating(incoming()) &&
+        incoming().id == ratingId &&
+        incoming().ticketId == ratingId &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().studentUid == request.auth.uid &&
+            exists(/databases/$(database)/documents/tickets/$(ratingId)) &&
+            get(/databases/$(database)/documents/tickets/$(ratingId)).data.studentUid == request.auth.uid &&
+            get(/databases/$(database)/documents/tickets/$(ratingId)).data.status == 'resolved'
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /faq_articles/{articleId} {
+      allow get: if isValidId(articleId) && (
+        (existing().isPublished == true && (!('status' in existing()) || existing().status == 'published')) ||
+        isAdmin() ||
+        isActiveEmployee()
+      );
+      allow list: if existing().isPublished == true || isAdmin() || isActiveEmployee();
+      allow create: if isValidId(articleId) &&
+        isAdmin() &&
+        isValidFaqArticle(incoming()) &&
+        incoming().id == articleId &&
+        (!('createdBy' in incoming()) || incoming().createdBy == request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(articleId) &&
+        isAdmin() &&
+        isValidFaqArticle(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'question', 'answer', 'content', 'category', 'categoryId',
+          'keywords', 'language', 'status', 'entryType', 'requiredDocuments',
+          'deadlineNote', 'departmentId', 'officialSource', 'isPublished',
+          'verifiedBy', 'verifiedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(articleId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isSignedInVerified() &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || isActiveEmployee());
+      allow update, delete: if false;
+    }
+
+    match /ai_suggestions/{suggestionId} {
+      allow get: if isValidId(suggestionId) && isSignedInVerified() && (
+        existing().userUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedInVerified() && (
+        existing().userUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(suggestionId) &&
+        isSignedInVerified() &&
+        isValidAiSuggestion(incoming()) &&
+        incoming().id == suggestionId &&
+        incoming().userUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isValidId(announcementId) &&
+        isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().id == announcementId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(announcementId) &&
+        isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    match /platform_meta/{docId} {
+      allow get: if docId == 'public_stats' || (docId == 'settings' && isSignedInVerified()) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(docId) && isAdmin() && incoming().updatedAt == request.time && (
+        (docId == 'public_stats' && isValidPublicStats(incoming())) ||
+        (docId == 'settings' && isValidPlatformSettings(incoming()))
+      );
+      allow update: if isValidId(docId) && isSignedInVerified() && incoming().updatedAt == request.time && (
+        (docId == 'settings' && isAdmin() && isValidPlatformSettings(incoming())) ||
+        (
+          docId == 'public_stats' &&
+          isValidPublicStats(incoming()) && (
+            isAdmin() ||
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['totalRequests', 'resolvedRequests', 'updatedAt']) &&
+              incoming().totalRequests >= existing().totalRequests &&
+              incoming().totalRequests <= existing().totalRequests + 1 &&
+              (
+                incoming().resolvedRequests == existing().resolvedRequests ||
+                (isActiveEmployee() && incoming().resolvedRequests == existing().resolvedRequests + 1)
+              )
+            )
+          )
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /response_templates/{templateId} {
+      allow get: if isValidId(templateId) && (isActiveEmployee() || isAdmin());
+      allow list: if isActiveEmployee() || isAdmin();
+      allow create: if isValidId(templateId) &&
+        (isActiveEmployee() || isAdmin()) &&
+        isValidResponseTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(templateId) &&
+        (isAdmin() || (isActiveEmployee() && existing().departmentId == employeeDepartmentId())) &&
+        isValidResponseTemplate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(templateId) && (isAdmin() || (isActiveEmployee() && existing().departmentId == employeeDepartmentId()));
+    }
+
+    match /ai_chat_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedInVerified() && existing().userUid == request.auth.uid;
+      allow list: if isSignedInVerified() && existing().userUid == request.auth.uid;
+      allow create: if isValidId(sessionId) &&
+        isSignedInVerified() &&
+        isValidAiChatSession(incoming()) &&
+        incoming().id == sessionId &&
+        incoming().userUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) &&
+        isSignedInVerified() &&
+        existing().userUid == request.auth.uid &&
+        isValidAiChatSession(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userUid == existing().userUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'language', 'lastMessagePreview', 'messageCount', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sessionId) && isSignedInVerified() && existing().userUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(sessionId) && isValidId(messageId) &&
+          isAiSessionOwner(sessionId) &&
+          existing().userUid == request.auth.uid;
+        allow list: if isValidId(sessionId) && isAiSessionOwner(sessionId);
+        allow create: if isValidId(sessionId) && isValidId(messageId) &&
+          isAiSessionOwnerOrAfter(sessionId) &&
+          isValidAiChatMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().sessionId == sessionId &&
+          incoming().userUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(sessionId) && isValidId(messageId) &&
+          isAiSessionOwner(sessionId) &&
+          existing().userUid == request.auth.uid &&
+          isValidAiChatMessage(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().userUid == existing().userUid &&
+          incoming().role == existing().role &&
+          incoming().text == existing().text &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'feedback', 'submittedTicketId', 'submittedTicketNumber'
+          ]);
+        allow delete: if isValidId(sessionId) && isValidId(messageId) &&
+          isAiSessionOwner(sessionId) &&
+          existing().userUid == request.auth.uid;
+      }
+    }
+  }
+}

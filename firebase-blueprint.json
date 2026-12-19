@@ -1,0 +1,621 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated platform user account with role and student or employee profile attributes.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "isActive": { "type": "boolean" },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "faculty": { "type": "string", "maxLength": 120 },
+        "specialization": { "type": "string", "maxLength": 120 },
+        "studyYear": { "type": "string", "maxLength": 20 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "assignedCategories": { "type": "array", "description": "Up to 25 assigned category IDs for multi-category routing." },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "preferredLang": { "type": "string", "enum": ["az", "en", "ru"] },
+        "notificationPrefs": {
+          "type": "object",
+          "properties": {
+            "inAppMessages": { "type": "boolean" },
+            "statusUpdates": { "type": "boolean" },
+            "slaWarnings": { "type": "boolean" },
+            "emailAlerts": { "type": "boolean" }
+          }
+        },
+        "themePref": { "type": "string", "enum": ["warm", "crisp"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "isActive", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "EmployeeRecord": {
+      "title": "EmployeeRecord",
+      "description": "Trusted employee role and department assignment controlled exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "assignedCategories": { "type": "array", "description": "Up to 25 assigned category IDs for multi-category routing." },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "departmentId", "isActive", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator grant record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "isActive", "createdAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "University department responsible for handling student requests.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "nameAz": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameRu": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "descriptionAz": { "type": "string", "maxLength": 500 },
+        "descriptionEn": { "type": "string", "maxLength": 500 },
+        "descriptionRu": { "type": "string", "maxLength": 500 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "officeLocation": { "type": "string", "maxLength": 160 },
+        "workingHours": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "nameAz", "nameEn", "nameRu", "isActive", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Request category mapped to a responsible department for automatic routing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAz": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameRu": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "descriptionAz": { "type": "string", "maxLength": 500 },
+        "descriptionEn": { "type": "string", "maxLength": 500 },
+        "descriptionRu": { "type": "string", "maxLength": 500 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "defaultAssigneeUid": { "type": "string", "maxLength": 128 },
+        "defaultAssigneeName": { "type": "string", "maxLength": 120 },
+        "keywords": { "type": "array", "description": "Up to 25 search/routing keywords (max 40 chars each)." },
+        "defaultPriority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+        "slaHours": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAz", "nameEn", "nameRu", "departmentId", "defaultPriority", "slaHours", "isActive", "createdAt", "updatedAt"]
+    },
+    "SlaPolicy": {
+      "title": "SlaPolicy",
+      "description": "Configurable resolution target and warning threshold per priority or category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "targetHours": { "type": "number" },
+        "warningThresholdPercent": { "type": "number" },
+        "description": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "priority", "categoryId", "targetHours", "warningThresholdPercent", "isActive", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Student service request with automatic department routing, status, and SLA metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 200 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "studentFaculty": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "additionalFields": { "type": "object", "description": "Optional dynamic category-specific metadata (up to 15 string keys)." },
+        "isConfidential": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "assignedEmployeeUid": { "type": "string", "maxLength": 128 },
+        "assignedEmployeeName": { "type": "string", "maxLength": 120 },
+        "urgency": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+        "priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "received",
+            "in_progress",
+            "additional_info_required",
+            "forwarded",
+            "answered",
+            "resolved",
+            "rejected"
+          ]
+        },
+        "slaTargetHours": { "type": "number" },
+        "slaDeadlineAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" },
+        "ratingScore": { "type": "number" },
+        "ratingComment": { "type": "string", "maxLength": 1000 },
+        "ratedAt": { "type": "string", "format": "date-time" },
+        "aiSuggestedCategoryId": { "type": "string", "maxLength": 128 },
+        "autoRouted": { "type": "boolean" },
+        "needsHumanReview": { "type": "boolean" },
+        "aiConfidence": { "type": "number" },
+        "detectedKeywords": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "routingReason": { "type": "string", "maxLength": 300 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ticketNumber",
+        "studentUid",
+        "studentName",
+        "title",
+        "description",
+        "categoryId",
+        "departmentId",
+        "assignedEmployeeUid",
+        "urgency",
+        "priority",
+        "status",
+        "slaTargetHours",
+        "slaDeadlineAt",
+        "isConfidential",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketMessage": {
+      "title": "TicketMessage",
+      "description": "Message in the ticket thread between student and authorized university staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "messageType": { "type": "string", "enum": ["student_reply", "employee_response", "info_request", "internal_note"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "isInternal": { "type": "boolean" },
+        "attachmentFileId": { "type": "string", "maxLength": 160 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "attachmentMimeType": { "type": "string", "maxLength": 120 },
+        "attachmentSizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "senderUid", "senderName", "senderRole", "messageType", "body", "isInternal", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Real-time conversation metadata and unread/read status linked to a ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "ticketTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "ticketStatus": { "type": "string", "maxLength": 40 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "assignedEmployeeUid": { "type": "string", "maxLength": 128 },
+        "assignedEmployeeName": { "type": "string", "maxLength": 120 },
+        "lastMessageText": { "type": "string", "maxLength": 500 },
+        "lastSenderUid": { "type": "string", "maxLength": 128 },
+        "lastSenderName": { "type": "string", "maxLength": 120 },
+        "lastSenderRole": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadForStudent": { "type": "number" },
+        "unreadForStaff": { "type": "number" },
+        "studentLastReadAt": { "type": "string", "format": "date-time" },
+        "staffLastReadAt": { "type": "string", "format": "date-time" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "ticketNumber", "ticketTitle", "ticketStatus", "studentUid", "studentName", "departmentId", "lastMessageText", "unreadForStudent", "unreadForStaff", "isActive", "createdAt", "updatedAt"]
+    },
+    "TicketAttachment": {
+      "title": "TicketAttachment",
+      "description": "Validated attachment metadata linked to a ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderName": { "type": "string", "maxLength": 120 },
+        "uploaderRole": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "uploaderUid", "uploaderName", "uploaderRole", "fileName", "mimeType", "sizeBytes", "fileId", "createdAt"]
+    },
+    "TicketHistory": {
+      "title": "TicketHistory",
+      "description": "Immutable status transition and forwarding history record for a ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previousStatus": { "type": "string", "maxLength": 40 },
+        "newStatus": { "type": "string", "maxLength": 40 },
+        "changedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changedByName": { "type": "string", "maxLength": 120 },
+        "changedByRole": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "forwardedToDepartmentId": { "type": "string", "maxLength": 128 },
+        "forwardedToDepartmentName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "previousStatus", "newStatus", "changedByUid", "changedByName", "changedByRole", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification targeted to a specific user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "ticketNumber": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "maxLength": 40 },
+        "titleAz": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleRu": { "type": "string", "maxLength": 200 },
+        "bodyAz": { "type": "string", "maxLength": 500 },
+        "bodyEn": { "type": "string", "maxLength": 500 },
+        "bodyRu": { "type": "string", "maxLength": 500 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "actorUid", "type", "titleAz", "titleEn", "titleRu", "bodyAz", "bodyEn", "bodyRu", "isRead", "createdAt"]
+    },
+    "Rating": {
+      "title": "Rating",
+      "description": "Student satisfaction rating for a resolved ticket (1 per resolved ticket).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNumber": { "type": "string", "maxLength": 32 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "score": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "ticketNumber", "studentUid", "departmentId", "score", "createdAt"]
+    },
+    "FaqArticle": {
+      "title": "FaqArticle",
+      "description": "Approved University Knowledge Base & FAQ article used by the Knowledge Base portal, Admin KB manager, and AI assistant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "question": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "answer": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "content": { "type": "string", "maxLength": 8000 },
+        "category": { "type": "string", "maxLength": 120 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "keywords": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 60 } },
+        "language": { "type": "string", "enum": ["az", "en", "ru"] },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "entryType": { "type": "string", "enum": ["faq", "procedure", "document_guide", "deadline"] },
+        "requiredDocuments": { "type": "string", "maxLength": 1000 },
+        "deadlineNote": { "type": "string", "maxLength": 500 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "officialSource": { "type": "string", "maxLength": 200 },
+        "isPublished": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verifiedBy": { "type": ["string", "null"], "maxLength": 128 },
+        "verifiedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "question", "answer", "categoryId", "language", "isPublished", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and governance audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["student", "employee", "admin"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "targetType", "targetId", "createdAt"]
+    },
+    "AiSuggestion": {
+      "title": "AiSuggestion",
+      "description": "Logged AI assistant suggestion marked explicitly as non-binding advice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "suggestionType": { "type": "string", "enum": ["category", "draft", "summary", "faq"] },
+        "inputExcerpt": { "type": "string", "maxLength": 500 },
+        "outputText": { "type": "string", "maxLength": 4000 },
+        "suggestedCategoryId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "suggestionType", "outputText", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "System-wide announcement created by administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleAz": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleRu": { "type": "string", "maxLength": 200 },
+        "bodyAz": { "type": "string", "maxLength": 800 },
+        "bodyEn": { "type": "string", "maxLength": 800 },
+        "bodyRu": { "type": "string", "maxLength": 800 },
+        "targetRole": { "type": "string", "enum": ["all", "student", "employee"] },
+        "severity": { "type": "string", "enum": ["info", "warning"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "titleAz", "titleEn", "titleRu", "bodyAz", "bodyEn", "bodyRu", "targetRole", "severity", "isActive", "createdAt"]
+    },
+    "ResponseTemplate": {
+      "title": "ResponseTemplate",
+      "description": "Reusable official response template for university staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "language": { "type": "string", "enum": ["az", "en", "ru"] },
+        "body": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "departmentId", "language", "body", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Administrator-configured routing and SLA platform settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "autoRouteConfidenceThreshold": { "type": "number" },
+        "defaultSlaHours": { "type": "number" },
+        "enableDuplicateDetection": { "type": "boolean" },
+        "enableAiDrafts": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "autoRouteConfidenceThreshold", "defaultSlaHours", "enableDuplicateDetection", "enableAiDrafts", "updatedAt"]
+    },
+    "EmployeeInvite": {
+      "title": "EmployeeInvite",
+      "description": "Administrator-issued pre-authorization invite mapping an employee email to a department.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "departmentId", "isActive", "createdAt", "updatedAt"]
+    },
+    "PublicStats": {
+      "title": "PublicStats",
+      "description": "Aggregate non-PII platform counters for the landing page.",
+      "type": "object",
+      "properties": {
+        "totalRequests": { "type": "number" },
+        "resolvedRequests": { "type": "number" },
+        "activeDepartments": { "type": "number" },
+        "isDemoSeeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalRequests", "resolvedRequests", "activeDepartments", "updatedAt"]
+    },
+    "AiChatSession": {
+      "title": "AiChatSession",
+      "description": "User-scoped AI assistant conversation session persisted across visits.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "language": { "type": "string", "enum": ["az", "en", "ru"] },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "messageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "title", "language", "lastMessagePreview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "AiChatMessage": {
+      "title": "AiChatMessage",
+      "description": "Message inside a user-scoped AI assistant conversation session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "intent": { "type": "string", "enum": ["faq_answer", "track_request", "prepare_request", "department_info", "unverified_fallback"] },
+        "detectedTopic": {
+          "type": "string",
+          "enum": [
+            "scholarship_payment",
+            "exam_grading",
+            "student_card",
+            "certificates_documents",
+            "academic_affairs",
+            "departments",
+            "request_tracking",
+            "technical_support",
+            "general_info"
+          ]
+        },
+        "responseLanguage": { "type": "string", "enum": ["az", "en", "ru"] },
+        "sourceLabel": { "type": "string", "maxLength": 300 },
+        "matchedFaqIds": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "isVerifiedKbMatch": { "type": "boolean" },
+        "suggestedCategoryId": { "type": "string", "maxLength": 128 },
+        "suggestedDepartmentName": { "type": "string", "maxLength": 120 },
+        "requestDraft": { "type": "object" },
+        "submittedTicketId": { "type": "string", "maxLength": 128 },
+        "submittedTicketNumber": { "type": "string", "maxLength": 32 },
+        "feedback": { "type": "string", "enum": ["helpful", "unhelpful"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sessionId", "userUid", "role", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account and student/employee profile records."
+    },
+    "/employees/{userId}": {
+      "schema": { "$ref": "#/entities/EmployeeRecord" },
+      "description": "Admin-managed employee directory and department access assignments."
+    },
+    "/employee_invites/{emailKey}": {
+      "schema": { "$ref": "#/entities/EmployeeInvite" },
+      "description": "Admin-issued employee email pre-authorizations for department onboarding."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin-managed administrator privilege registry."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "University service departments."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Request categories and automatic department routing mappings."
+    },
+    "/sla_policies/{policyId}": {
+      "schema": { "$ref": "#/entities/SlaPolicy" },
+      "description": "Configurable SLA targets and warning thresholds."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Student service requests with strict owner, assigned department, and admin visibility."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Real-time conversation threads linked to tickets with unread counters and read timestamps."
+    },
+    "/tickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TicketMessage" },
+      "description": "Request conversation thread between student and authorized department staff."
+    },
+    "/tickets/{ticketId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/TicketAttachment" },
+      "description": "Request file attachment metadata records."
+    },
+    "/tickets/{ticketId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/TicketHistory" },
+      "description": "Immutable audit trail of status transitions and department forwarding."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user in-app notifications."
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/Rating" },
+      "description": "Student satisfaction ratings for resolved requests."
+    },
+    "/faq_articles/{articleId}": {
+      "schema": { "$ref": "#/entities/FaqArticle" },
+      "description": "Approved multi-language university FAQ and knowledge base articles."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative and workflow audit logs."
+    },
+    "/ai_suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/AiSuggestion" },
+      "description": "User-scoped AI suggestions."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "System-wide announcements configured by admins."
+    },
+    "/response_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/ResponseTemplate" },
+      "description": "Reusable department response templates."
+    },
+    "/platform_meta/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Public platform stats and admin-configured settings."
+    },
+    "/ai_chat_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AiChatSession" },
+      "description": "User-scoped persistent AI assistant conversation sessions."
+    },
+    "/ai_chat_sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiChatMessage" },
+      "description": "User-scoped AI assistant conversation messages, guided drafts, and helpful/unhelpful feedback."
+    }
+  }
+}
